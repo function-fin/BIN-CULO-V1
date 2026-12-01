@@ -1,3 +1,6 @@
+--// SISTEMA DE ZOOM DINÂMICO (BINÓCULOS) - ESTILO DARK MINIMALIST //--
+--// ADAPTADO AO PADRÃO _G.ScriptAdapter (BOTÃO UI, SEM TOOL FÍSICA) //--
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6,6 +9,7 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
+-- Configurações principais
 local TOOL_ID = "Binoculars_Tool"          -- ID único no adapter
 local TOOL_NAME = "Binóculos"
 
@@ -18,6 +22,7 @@ local RETURN_SMOOTHNESS = 6.0
 local BUTTON_STEP = 0.04
 local SCROLL_STEP = 0.035
 
+-- Estado do sistema
 local isEquipped = false
 local zoomPercent = 0.0
 local currentFOV = DEFAULT_FOV
@@ -26,6 +31,7 @@ local dragStartY = 0
 local dragStartPercent = 0
 local lockedCameraCFrame = nil
 
+--// 1. BOTÃO PADRÃO DO ADAPTER (65x65, Arcade, stroke 3px) //--
 local actionButton = Instance.new("TextButton")
 actionButton.Name = "BinocularsButton"
 actionButton.Size = UDim2.new(0, 65, 0, 65)
@@ -57,6 +63,7 @@ local uiCorner = Instance.new("UICorner")
 uiCorner.CornerRadius = UDim.new(0, 2)
 uiCorner.Parent = actionButton
 
+--// 2. LIMPEZA DE UI ANTIGA //--
 local function cleanupOldUI()
 	local parentGui = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
 	local oldGui = parentGui:FindFirstChild("BinocularsZoomUI")
@@ -64,6 +71,7 @@ local function cleanupOldUI()
 end
 cleanupOldUI()
 
+--// 3. CRIAÇÃO DA INTERFACE DO ZOOM //--
 local targetParent = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -91,6 +99,7 @@ local function createStyledBox(parent, size, pos, anchor, isButton)
 	return frame
 end
 
+-- Caixa de instruções
 local InfoBox = createStyledBox(
 	ScreenGui,
 	UDim2.new(0, 285, 0, 102),
@@ -159,6 +168,7 @@ InfoBox.MouseButton1Click:Connect(function()
 	InfoBox.Visible = false
 end)
 
+-- Painel direito
 local RightContainer = Instance.new("Frame")
 RightContainer.Name = "ZoomControls"
 RightContainer.Size = UDim2.new(0, 160, 0, 340)
@@ -304,6 +314,7 @@ IntensityTagText.TextColor3 = Color3.fromRGB(255, 255, 255)
 IntensityTagText.TextSize = 12
 IntensityTagText.Parent = IntensityTag
 
+--// 4. BLOQUEIO TEMPORÁRIO DA CÂMERA //--
 local function setCameraDragLock(locked)
 	local cam = workspace.CurrentCamera
 	if not cam then return end
@@ -326,6 +337,7 @@ local function setCameraDragLock(locked)
 	end
 end
 
+--// 5. ATUALIZAÇÃO DO ZOOM E VISUAL //--
 local function updateZoomUI()
 	zoomPercent = math.clamp(zoomPercent, 0, 1)
 
@@ -348,6 +360,7 @@ end
 
 updateZoomUI()
 
+--// 6. INTERAÇÕES //--
 local function applyFineDelta(rawDelta)
 	local dampFactor = 1 - (zoomPercent * 0.45)
 	zoomPercent = math.clamp(zoomPercent + (rawDelta * dampFactor), 0, 1)
@@ -392,6 +405,7 @@ ZoomOutBtn.MouseButton1Click:Connect(function()
 	applyFineDelta(-BUTTON_STEP)
 end)
 
+--// 7. LOOP DE SUAVIZAÇÃO DA CÂMERA //--
 RunService.RenderStepped:Connect(function(dt)
 	Camera = workspace.CurrentCamera
 	if not Camera then return end
@@ -414,6 +428,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
+--// 8. ATIVAÇÃO / DESATIVAÇÃO (substitui Equipped/Unequipped da Tool) //--
 local function equipBinoculars()
 	DEFAULT_FOV = workspace.CurrentCamera.FieldOfView
 	currentFOV = DEFAULT_FOV
@@ -436,6 +451,7 @@ local function unequipBinoculars()
 	actionButton.TextTransparency = 0
 end
 
+--// 9. CLIQUE DO BOTÃO (toggle) //--
 actionButton.MouseButton1Click:Connect(function()
 	if _G.ScriptAdapter and _G.ScriptAdapter.MainPanel and _G.ScriptAdapter.MainPanel.Visible then
 		return
@@ -448,6 +464,7 @@ actionButton.MouseButton1Click:Connect(function()
 	end
 end)
 
+--// 10. REGISTRO NO ADAPTER //--
 _G.ScriptAdapter = _G.ScriptAdapter or {}
 _G.ScriptAdapter.Queue = _G.ScriptAdapter.Queue or {}
 
