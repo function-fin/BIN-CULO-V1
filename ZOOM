@@ -1,0 +1,490 @@
+--// SISTEMA DE ZOOM DINÂMICO (BINÓCULOS) - ESTILO DARK MINIMALIST //--
+--// ADAPTADO AO PADRÃO _G.ScriptAdapter (BOTÃO UI, SEM TOOL FÍSICA) //--
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Configurações principais
+local TOOL_ID = "Binoculars_Tool"          -- ID único no adapter
+local TOOL_NAME = "Binóculos"
+
+local MIN_FOV = 2.5
+local MAX_FOV = 70
+local DEFAULT_FOV = Camera.FieldOfView
+
+local CAMERA_SMOOTHNESS = 6.5
+local RETURN_SMOOTHNESS = 6.0
+local BUTTON_STEP = 0.04
+local SCROLL_STEP = 0.035
+
+-- Estado do sistema
+local isEquipped = false
+local zoomPercent = 0.0
+local currentFOV = DEFAULT_FOV
+local isDraggingBar = false
+local dragStartY = 0
+local dragStartPercent = 0
+local lockedCameraCFrame = nil
+
+--// 1. BOTÃO PADRÃO DO ADAPTER (65x65, Arcade, stroke 3px) //--
+local actionButton = Instance.new("TextButton")
+actionButton.Name = "BinocularsButton"
+actionButton.Size = UDim2.new(0, 65, 0, 65)
+actionButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+actionButton.BackgroundTransparency = 0
+actionButton.BorderSizePixel = 0
+actionButton.Text = "ZOOM\nBINOC"
+actionButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+actionButton.TextTransparency = 0
+actionButton.Font = Enum.Font.Arcade
+actionButton.TextScaled = true
+actionButton.TextWrapped = true
+
+local uiPadding = Instance.new("UIPadding")
+uiPadding.PaddingTop = UDim.new(0.08, 0)
+uiPadding.PaddingBottom = UDim.new(0.08, 0)
+uiPadding.PaddingLeft = UDim.new(0.08, 0)
+uiPadding.PaddingRight = UDim.new(0.08, 0)
+uiPadding.Parent = actionButton
+
+local uiStroke = Instance.new("UIStroke")
+uiStroke.Color = Color3.fromRGB(255, 255, 255)
+uiStroke.Thickness = 3
+uiStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+uiStroke.LineJoinMode = Enum.LineJoinMode.Miter
+uiStroke.Parent = actionButton
+
+local uiCorner = Instance.new("UICorner")
+uiCorner.CornerRadius = UDim.new(0, 2)
+uiCorner.Parent = actionButton
+
+--// 2. LIMPEZA DE UI ANTIGA //--
+local function cleanupOldUI()
+	local parentGui = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+	local oldGui = parentGui:FindFirstChild("BinocularsZoomUI")
+	if oldGui then oldGui:Destroy() end
+end
+cleanupOldUI()
+
+--// 3. CRIAÇÃO DA INTERFACE DO ZOOM //--
+local targetParent = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "BinocularsZoomUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 999
+ScreenGui.Enabled = false
+ScreenGui.Parent = targetParent
+
+local function createStyledBox(parent, size, pos, anchor, isButton)
+	local frame = Instance.new(isButton and "TextButton" or "Frame")
+	frame.Size = size
+	frame.Position = pos
+	frame.AnchorPoint = anchor or Vector2.new(0, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+	frame.BackgroundTransparency = 0.25
+	frame.BorderSizePixel = 2
+	frame.BorderColor3 = Color3.fromRGB(255, 255, 255)
+	if isButton then
+		frame.Text = ""
+		frame.AutoButtonColor = false
+	end
+	frame.Parent = parent
+	return frame
+end
+
+-- Caixa de instruções
+local InfoBox = createStyledBox(
+	ScreenGui,
+	UDim2.new(0, 285, 0, 102),
+	UDim2.new(0, 24, 1, -24),
+	Vector2.new(0, 1),
+	true
+)
+InfoBox.Name = "InfoBox"
+
+local ExclamationBox = Instance.new("TextLabel")
+ExclamationBox.Size = UDim2.new(0, 22, 0, 22)
+ExclamationBox.Position = UDim2.new(0, 10, 0, 8)
+ExclamationBox.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+ExclamationBox.BorderSizePixel = 2
+ExclamationBox.BorderColor3 = Color3.fromRGB(255, 255, 255)
+ExclamationBox.Font = Enum.Font.Arcade
+ExclamationBox.Text = "!"
+ExclamationBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+ExclamationBox.TextSize = 16
+ExclamationBox.Parent = InfoBox
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -95, 0, 22)
+TitleLabel.Position = UDim2.new(0, 40, 0, 8)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Font = Enum.Font.Arcade
+TitleLabel.Text = "BINÓCULOS"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextSize = 17
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = InfoBox
+
+local CloseHintLabel = Instance.new("TextLabel")
+CloseHintLabel.Size = UDim2.new(0, 52, 0, 22)
+CloseHintLabel.Position = UDim2.new(1, -10, 0, 8)
+CloseHintLabel.AnchorPoint = Vector2.new(1, 0)
+CloseHintLabel.BackgroundTransparency = 1
+CloseHintLabel.Font = Enum.Font.Arcade
+CloseHintLabel.Text = "[X]"
+CloseHintLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+CloseHintLabel.TextSize = 14
+CloseHintLabel.TextXAlignment = Enum.TextXAlignment.Right
+CloseHintLabel.Parent = InfoBox
+
+local Divider = Instance.new("Frame")
+Divider.Size = UDim2.new(1, -20, 0, 1)
+Divider.Position = UDim2.new(0, 10, 0, 35)
+Divider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+Divider.BorderSizePixel = 0
+Divider.Parent = InfoBox
+
+local DescLabel = Instance.new("TextLabel")
+DescLabel.Size = UDim2.new(1, -20, 0, 58)
+DescLabel.Position = UDim2.new(0, 10, 0, 40)
+DescLabel.BackgroundTransparency = 1
+DescLabel.Font = Enum.Font.Arcade
+DescLabel.Text = "• Arraste a barra ou use Scroll\n• Clique em + / - p/ ajustar o zoom\n• Toque nesta caixa p/ ocultar"
+DescLabel.TextColor3 = Color3.fromRGB(235, 235, 235)
+DescLabel.TextSize = 12
+DescLabel.TextWrapped = true
+DescLabel.TextXAlignment = Enum.TextXAlignment.Left
+DescLabel.TextYAlignment = Enum.TextYAlignment.Top
+DescLabel.Parent = InfoBox
+
+InfoBox.MouseButton1Click:Connect(function()
+	InfoBox.Visible = false
+end)
+
+-- Painel direito
+local RightContainer = Instance.new("Frame")
+RightContainer.Name = "ZoomControls"
+RightContainer.Size = UDim2.new(0, 160, 0, 340)
+RightContainer.Position = UDim2.new(1, -28, 0.45, 0)
+RightContainer.AnchorPoint = Vector2.new(1, 0.5)
+RightContainer.BackgroundTransparency = 1
+RightContainer.Parent = ScreenGui
+
+local function createMagnifierButton(parent, pos, symbol)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 38, 0, 38)
+	btn.Position = pos
+	btn.AnchorPoint = Vector2.new(0.5, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+	btn.BackgroundTransparency = 0.2
+	btn.BorderSizePixel = 2
+	btn.BorderColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.Parent = parent
+
+	local circle = Instance.new("Frame")
+	circle.Size = UDim2.new(0, 18, 0, 18)
+	circle.Position = UDim2.new(0, 7, 0, 7)
+	circle.BackgroundTransparency = 1
+	circle.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.Thickness = 2.2
+	stroke.Parent = circle
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = circle
+
+	local handle = Instance.new("Frame")
+	handle.Size = UDim2.new(0, 9, 0, 3)
+	handle.Position = UDim2.new(0, 22, 0, 25)
+	handle.Rotation = 45
+	handle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	handle.BorderSizePixel = 0
+	handle.Parent = btn
+
+	local sym = Instance.new("TextLabel")
+	sym.Size = UDim2.new(1, 0, 1, 0)
+	sym.BackgroundTransparency = 1
+	sym.Font = Enum.Font.Arcade
+	sym.Text = symbol
+	sym.TextColor3 = Color3.fromRGB(255, 255, 255)
+	sym.TextSize = 13
+	sym.Parent = circle
+
+	return btn
+end
+
+local ZoomInBtn = createMagnifierButton(RightContainer, UDim2.new(1, -24, 0, 0), "+")
+
+local BarFrame = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 26, 0, 240),
+	UDim2.new(1, -24, 0, 48),
+	Vector2.new(0.5, 0),
+	false
+)
+BarFrame.ClipsDescendants = true
+
+local DragHitbox = Instance.new("TextButton")
+DragHitbox.Name = "DragHitbox"
+DragHitbox.Size = UDim2.new(0, 64, 0, 260)
+DragHitbox.Position = UDim2.new(1, -24, 0, 38)
+DragHitbox.AnchorPoint = Vector2.new(0.5, 0)
+DragHitbox.BackgroundTransparency = 1
+DragHitbox.Text = ""
+DragHitbox.AutoButtonColor = false
+DragHitbox.ZIndex = 5
+DragHitbox.Parent = RightContainer
+
+local BarFill = Instance.new("Frame")
+BarFill.Name = "Fill"
+BarFill.Size = UDim2.new(1, -4, 0, 0)
+BarFill.Position = UDim2.new(0.5, 0, 1, -2)
+BarFill.AnchorPoint = Vector2.new(0.5, 1)
+BarFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+BarFill.BorderSizePixel = 0
+BarFill.Parent = BarFrame
+
+local FillGradient = Instance.new("UIGradient")
+FillGradient.Rotation = -90
+FillGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(160, 160, 160)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(220, 220, 220)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
+})
+FillGradient.Parent = BarFill
+
+for i = 0, 6 do
+	local tick = Instance.new("Frame")
+	tick.Size = UDim2.new(0, 5, 0, 1)
+	tick.Position = UDim2.new(1, -7, 0, 48 + (i * 40))
+	tick.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	tick.BorderSizePixel = 0
+	tick.Parent = RightContainer
+end
+
+local ZoomOutBtn = createMagnifierButton(RightContainer, UDim2.new(1, -24, 0, 298), "-")
+
+local ZoomTag = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 96, 0, 38),
+	UDim2.new(1, -56, 0, 0),
+	Vector2.new(1, 0),
+	false
+)
+
+local ZoomTagText = Instance.new("TextLabel")
+ZoomTagText.Size = UDim2.new(1, -6, 1, -4)
+ZoomTagText.Position = UDim2.new(0.5, 0, 0.5, 0)
+ZoomTagText.AnchorPoint = Vector2.new(0.5, 0.5)
+ZoomTagText.BackgroundTransparency = 1
+ZoomTagText.Font = Enum.Font.Arcade
+ZoomTagText.Text = "ZOOM\n(1.00x)"
+ZoomTagText.TextColor3 = Color3.fromRGB(255, 255, 255)
+ZoomTagText.TextSize = 12
+ZoomTagText.Parent = ZoomTag
+
+local IntensityTag = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 108, 0, 38),
+	UDim2.new(1, -50, 0, 288),
+	Vector2.new(1, 0.5),
+	false
+)
+
+local IntensityTagText = Instance.new("TextLabel")
+IntensityTagText.Size = UDim2.new(1, -6, 1, -4)
+IntensityTagText.Position = UDim2.new(0.5, 0, 0.5, 0)
+IntensityTagText.AnchorPoint = Vector2.new(0.5, 0.5)
+IntensityTagText.BackgroundTransparency = 1
+IntensityTagText.Font = Enum.Font.Arcade
+IntensityTagText.Text = "INTENSIDADE\n(0%)"
+IntensityTagText.TextColor3 = Color3.fromRGB(255, 255, 255)
+IntensityTagText.TextSize = 12
+IntensityTagText.Parent = IntensityTag
+
+--// 4. BLOQUEIO TEMPORÁRIO DA CÂMERA //--
+local function setCameraDragLock(locked)
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+
+	if locked then
+		if not isDraggingBar then
+			isDraggingBar = true
+			lockedCameraCFrame = cam.CFrame
+			cam.CameraType = Enum.CameraType.Scriptable
+			cam.CFrame = lockedCameraCFrame
+		end
+	else
+		if isDraggingBar then
+			isDraggingBar = false
+			lockedCameraCFrame = nil
+			if cam.CameraType == Enum.CameraType.Scriptable then
+				cam.CameraType = Enum.CameraType.Custom
+			end
+		end
+	end
+end
+
+--// 5. ATUALIZAÇÃO DO ZOOM E VISUAL //--
+local function updateZoomUI()
+	zoomPercent = math.clamp(zoomPercent, 0, 1)
+
+	local maxBarHeight = 236
+	BarFill.Size = UDim2.new(1, -4, 0, math.floor(maxBarHeight * zoomPercent))
+
+	local barTopY = 48
+	local barBottomY = 48 + 240
+	local currentY = barBottomY - (240 * zoomPercent)
+	IntensityTag.Position = UDim2.new(1, -50, 0, math.clamp(currentY, barTopY + 18, barBottomY - 18))
+
+	local curvedZoom = zoomPercent ^ 1.35
+	local targetFOV = MAX_FOV - ((MAX_FOV - MIN_FOV) * curvedZoom)
+	local multiplier = MAX_FOV / targetFOV
+	local pct = math.floor((zoomPercent * 100) + 0.5)
+
+	ZoomTagText.Text = string.format("ZOOM\n(%.2fx)", multiplier)
+	IntensityTagText.Text = string.format("INTENSIDADE\n(%d%%)", pct)
+end
+
+updateZoomUI()
+
+--// 6. INTERAÇÕES //--
+local function applyFineDelta(rawDelta)
+	local dampFactor = 1 - (zoomPercent * 0.45)
+	zoomPercent = math.clamp(zoomPercent + (rawDelta * dampFactor), 0, 1)
+	updateZoomUI()
+end
+
+DragHitbox.InputBegan:Connect(function(input)
+	if not isEquipped then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragStartY = input.Position.Y
+		dragStartPercent = zoomPercent
+		setCameraDragLock(true)
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if not isEquipped then return end
+	if isDraggingBar and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local absSize = math.max(BarFrame.AbsoluteSize.Y, 1)
+		local deltaPercent = (dragStartY - input.Position.Y) / absSize
+		local damping = 1 - (dragStartPercent * 0.35)
+		zoomPercent = math.clamp(dragStartPercent + (deltaPercent * damping * 0.85), 0, 1)
+		updateZoomUI()
+	elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+		applyFineDelta(input.Position.Z * SCROLL_STEP)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		setCameraDragLock(false)
+	end
+end)
+
+ZoomInBtn.MouseButton1Click:Connect(function()
+	if not isEquipped then return end
+	applyFineDelta(BUTTON_STEP)
+end)
+
+ZoomOutBtn.MouseButton1Click:Connect(function()
+	if not isEquipped then return end
+	applyFineDelta(-BUTTON_STEP)
+end)
+
+--// 7. LOOP DE SUAVIZAÇÃO DA CÂMERA //--
+RunService.RenderStepped:Connect(function(dt)
+	Camera = workspace.CurrentCamera
+	if not Camera then return end
+
+	if isDraggingBar and lockedCameraCFrame then
+		Camera.CameraType = Enum.CameraType.Scriptable
+		Camera.CFrame = lockedCameraCFrame
+	end
+
+	if isEquipped then
+		local curvedZoom = zoomPercent ^ 1.35
+		local targetFOV = MAX_FOV - ((MAX_FOV - MIN_FOV) * curvedZoom)
+		currentFOV = currentFOV + (targetFOV - currentFOV) * math.clamp(dt * CAMERA_SMOOTHNESS, 0, 1)
+		Camera.FieldOfView = currentFOV
+	else
+		if math.abs(Camera.FieldOfView - DEFAULT_FOV) > 0.05 then
+			currentFOV = currentFOV + (DEFAULT_FOV - currentFOV) * math.clamp(dt * RETURN_SMOOTHNESS, 0, 1)
+			Camera.FieldOfView = currentFOV
+		end
+	end
+end)
+
+--// 8. ATIVAÇÃO / DESATIVAÇÃO (substitui Equipped/Unequipped da Tool) //--
+local function equipBinoculars()
+	DEFAULT_FOV = workspace.CurrentCamera.FieldOfView
+	currentFOV = DEFAULT_FOV
+	isEquipped = true
+	InfoBox.Visible = true
+	ScreenGui.Enabled = true
+	actionButton.Text = "ZOOM\nON"
+	actionButton.BackgroundTransparency = 0.45
+	actionButton.TextTransparency = 0.2
+end
+
+local function unequipBinoculars()
+	isEquipped = false
+	setCameraDragLock(false)
+	ScreenGui.Enabled = false
+	zoomPercent = 0.0
+	updateZoomUI()
+	actionButton.Text = "ZOOM\nBINOC"
+	actionButton.BackgroundTransparency = 0
+	actionButton.TextTransparency = 0
+end
+
+--// 9. CLIQUE DO BOTÃO (toggle) //--
+actionButton.MouseButton1Click:Connect(function()
+	if _G.ScriptAdapter and _G.ScriptAdapter.MainPanel and _G.ScriptAdapter.MainPanel.Visible then
+		return
+	end
+
+	if isEquipped then
+		unequipBinoculars()
+	else
+		equipBinoculars()
+	end
+end)
+
+--// 10. REGISTRO NO ADAPTER //--
+_G.ScriptAdapter = _G.ScriptAdapter or {}
+_G.ScriptAdapter.Queue = _G.ScriptAdapter.Queue or {}
+
+local toolData = {
+	Id = TOOL_ID,
+	ButtonUI = actionButton,
+	OnEquip = function()
+		if not isEquipped then
+			equipBinoculars()
+		end
+	end,
+	OnUnequip = function()
+		if isEquipped then
+			unequipBinoculars()
+		end
+	end
+}
+
+if _G.ScriptAdapter and _G.ScriptAdapter.RegisterTool then
+	_G.ScriptAdapter:RegisterTool(toolData)
+else
+	table.insert(_G.ScriptAdapter.Queue, toolData)
+end
