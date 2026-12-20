@@ -1,5 +1,5 @@
 --// SISTEMA DE ZOOM DINÂMICO (BINÓCULOS) - ESTILO DARK MINIMALIST //--
---// ADAPTADO AO NOVO SISTEMA DE INVENTÁRIO INTEGRADO //--
+--// ADAPTADO AO PADRÃO _G.ScriptAdapter (BOTÃO UI, SEM TOOL FÍSICA) //--
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,7 +9,8 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
-local TOOL_ID = "Binoculars_Tool"
+-- Configurações principais
+local TOOL_ID = "Binoculars_Tool"          -- ID único no adapter
 local TOOL_NAME = "Binóculos"
 
 local MIN_FOV = 2.5
@@ -21,6 +22,7 @@ local RETURN_SMOOTHNESS = 6.0
 local BUTTON_STEP = 0.04
 local SCROLL_STEP = 0.035
 
+-- Estado do sistema
 local isEquipped = false
 local zoomPercent = 0.0
 local currentFOV = DEFAULT_FOV
@@ -29,7 +31,7 @@ local dragStartY = 0
 local dragStartPercent = 0
 local lockedCameraCFrame = nil
 
---// 1. BOTÃO CUSTOMIZADO (ButtonUI) //--
+--// 1. BOTÃO PADRÃO DO ADAPTER (65x65, Arcade, stroke 3px) //--
 local actionButton = Instance.new("TextButton")
 actionButton.Name = "BinocularsButton"
 actionButton.Size = UDim2.new(0, 65, 0, 65)
@@ -69,7 +71,7 @@ local function cleanupOldUI()
 end
 cleanupOldUI()
 
---// 3. INTERFACE DO ZOOM //--
+--// 3. CRIAÇÃO DA INTERFACE DO ZOOM //--
 local targetParent = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
 
 local ScreenGui = Instance.new("ScreenGui")
@@ -97,7 +99,14 @@ local function createStyledBox(parent, size, pos, anchor, isButton)
 	return frame
 end
 
-local InfoBox = createStyledBox(ScreenGui, UDim2.new(0, 285, 0, 102), UDim2.new(0, 24, 1, -24), Vector2.new(0, 1), true)
+-- Caixa de instruções
+local InfoBox = createStyledBox(
+	ScreenGui,
+	UDim2.new(0, 285, 0, 102),
+	UDim2.new(0, 24, 1, -24),
+	Vector2.new(0, 1),
+	true
+)
 InfoBox.Name = "InfoBox"
 
 local ExclamationBox = Instance.new("TextLabel")
@@ -159,6 +168,7 @@ InfoBox.MouseButton1Click:Connect(function()
 	InfoBox.Visible = false
 end)
 
+-- Painel direito
 local RightContainer = Instance.new("Frame")
 RightContainer.Name = "ZoomControls"
 RightContainer.Size = UDim2.new(0, 160, 0, 340)
@@ -217,7 +227,13 @@ end
 
 local ZoomInBtn = createMagnifierButton(RightContainer, UDim2.new(1, -24, 0, 0), "+")
 
-local BarFrame = createStyledBox(RightContainer, UDim2.new(0, 26, 0, 240), UDim2.new(1, -24, 0, 48), Vector2.new(0.5, 0), false)
+local BarFrame = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 26, 0, 240),
+	UDim2.new(1, -24, 0, 48),
+	Vector2.new(0.5, 0),
+	false
+)
 BarFrame.ClipsDescendants = true
 
 local DragHitbox = Instance.new("TextButton")
@@ -260,7 +276,13 @@ end
 
 local ZoomOutBtn = createMagnifierButton(RightContainer, UDim2.new(1, -24, 0, 298), "-")
 
-local ZoomTag = createStyledBox(RightContainer, UDim2.new(0, 96, 0, 38), UDim2.new(1, -56, 0, 0), Vector2.new(1, 0), false)
+local ZoomTag = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 96, 0, 38),
+	UDim2.new(1, -56, 0, 0),
+	Vector2.new(1, 0),
+	false
+)
 
 local ZoomTagText = Instance.new("TextLabel")
 ZoomTagText.Size = UDim2.new(1, -6, 1, -4)
@@ -273,7 +295,13 @@ ZoomTagText.TextColor3 = Color3.fromRGB(255, 255, 255)
 ZoomTagText.TextSize = 12
 ZoomTagText.Parent = ZoomTag
 
-local IntensityTag = createStyledBox(RightContainer, UDim2.new(0, 108, 0, 38), UDim2.new(1, -50, 0, 288), Vector2.new(1, 0.5), false)
+local IntensityTag = createStyledBox(
+	RightContainer,
+	UDim2.new(0, 108, 0, 38),
+	UDim2.new(1, -50, 0, 288),
+	Vector2.new(1, 0.5),
+	false
+)
 
 local IntensityTagText = Instance.new("TextLabel")
 IntensityTagText.Size = UDim2.new(1, -6, 1, -4)
@@ -400,7 +428,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
---// 8. ATIVAÇÃO / DESATIVAÇÃO //--
+--// 8. ATIVAÇÃO / DESATIVAÇÃO (substitui Equipped/Unequipped da Tool) //--
 local function equipBinoculars()
 	DEFAULT_FOV = workspace.CurrentCamera.FieldOfView
 	currentFOV = DEFAULT_FOV
@@ -423,13 +451,10 @@ local function unequipBinoculars()
 	actionButton.TextTransparency = 0
 end
 
---// 9. CLIQUE DO BOTÃO (toggle) — agora checa Adapter.MainPanel com segurança //--
+--// 9. CLIQUE DO BOTÃO (toggle) //--
 actionButton.MouseButton1Click:Connect(function()
-	if _G.ScriptAdapter and _G.ScriptAdapter.MainPanel then
-		local ok, visible = pcall(function() return _G.ScriptAdapter.MainPanel.Visible end)
-		if ok and visible then
-			return
-		end
+	if _G.ScriptAdapter and _G.ScriptAdapter.MainPanel and _G.ScriptAdapter.MainPanel.Visible then
+		return
 	end
 
 	if isEquipped then
@@ -445,7 +470,6 @@ _G.ScriptAdapter.Queue = _G.ScriptAdapter.Queue or {}
 
 local toolData = {
 	Id = TOOL_ID,
-	ToolInstance = nil, -- não é uma Tool física
 	ButtonUI = actionButton,
 	OnEquip = function()
 		if not isEquipped then
